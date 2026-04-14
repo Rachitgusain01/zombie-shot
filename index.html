@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Zombie FPS Full Working</title>
+<style>
+body { margin:0; overflow:hidden; background:black; }
+
+#ui {
+position:absolute;
+top:10px;
+left:10px;
+color:white;
+font-family:Arial;
+z-index:10;
+}
+
+#start {
+position:absolute;
+width:100%;
+height:100%;
+background:black;
+color:white;
+display:flex;
+align-items:center;
+justify-content:center;
+flex-direction:column;
+z-index:20;
+}
+
+button { padding:10px 20px; font-size:18px; }
+
+#crosshair {
+position:absolute;
+top:50%;
+left:50%;
+width:8px;
+height:8px;
+margin-left:-4px;
+margin-top:-4px;
+border:2px solid white;
+border-radius:50%;
+}
+</style>
+</head>
+<body>
+
+<div id="ui">Loading...</div>
+<div id="crosshair"></div>
+
+<div id="start">
+<h1>🧟 FPS GAME</h1>
+<button onclick="startGame()">START</button>
+</div>
+
+<script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+
+<script>
+let scene, camera, renderer;
+let zombies = [];
+let keys = {};
+let started = false;
+
+let yaw = 0;
+let pitch = 0;
+
+let wave = 1;
+
+init();
+
+function init(){
+
+scene = new THREE.Scene();
+scene.background = new THREE.Color(0x111111);
+
+camera = new THREE.PerspectiveCamera(75, innerWidth/innerHeight, 0.1, 1000);
+camera.position.set(0,2,5);
+
+renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// LIGHTS
+scene.add(new THREE.AmbientLight(0x555555));
+let light = new THREE.DirectionalLight(0xffffff,1);
+light.position.set(5,10,5);
+scene.add(light);
+
+// GROUND
+let ground = new THREE.Mesh(
+new THREE.PlaneGeometry(200,200),
+new THREE.MeshStandardMaterial({color:0x222222})
+);
+ground.rotation.x = -Math.PI/2;
+scene.add(ground);
+
+// BOXES
+for(let i=0;i<15;i++){
+let box = new THREE.Mesh(
+new THREE.BoxGeometry(2,2,2),
+new THREE.MeshStandardMaterial({color:0x444444})
+);
+box.position.set((Math.random()-0.5)*50,1,(Math.random()-0.5)*50);
+scene.add(box);
+}
+
+// START ZOMBIES
+spawnWave(wave);
+
+// INPUT
+document.addEventListener("keydown",e=>keys[e.code]=true);
+document.addEventListener("keyup",e=>keys[e.code]=false);
+
+document.addEventListener("click",()=>{
+if(started) shoot();
+});
+
+document.addEventListener("mousemove",look);
+
+animate();
+}
+
+function startGame(){
+document.getElementById("start").style.display="none";
+started = true;
+renderer.domElement.requestPointerLock();
+}
+
+// ✅ FIXED MOUSE LOOK (NO CURSED MOVEMENT)
+function look(e){
+if(document.pointerLockElement !== renderer.domElement) return;
+
+const sens = 0.002;
+
+yaw -= e.movementX * sens;
+pitch -= e.movementY * sens;
+
+pitch = Math.max(-1.5, Math.min(1.5, pitch));
+
+camera.rotation.set(pitch, yaw, 0);
+}
+
+// 🧟 SPAWN ZOMBIE FAR AWAY
+function spawnZombie(){
+
+let x,z,dist;
+
+do {
+x = (Math.random()-0.5)*120;
+z = (Math.random()-0.5)*120;
+dist = Math.sqrt(x*x + z*z);
+} while(dist < 30);
+
+let zmb = new THREE.Mesh(
+new THREE.BoxGeometry(1,2,1),
+new THREE.MeshStandardMaterial({color:0x00ff00})
+);
+
+zmb.position.set(x,1,z);
+zmb.health = 2;
+
+scene.add(zmb);
+zombies.push(zmb);
+}
+
+// WAVE SYSTEM
+function spawnWave(n){
+for(let i=0;i<n*5;i++){
+spawnZombie();
+}
+}
+
+// 🔫 SHOOT SYSTEM
+function shoot(){
+
+const ray = new THREE.Raycaster();
+const dir = new THREE.Vector3();
+
+camera.getWorldDirection(dir);
+ray.set(camera.position, dir);
+
+const hits = ray.intersectObjects(zombies);
+
+if(hits.length>0){
+let z = hits[0].object;
+z.health--;
+
+if(z.health<=0){
+scene.remove(z);
+zombies = zombies.filter(x=>x!==z);
+
+// next wave
+if(zombies.length === 0){
+wave++;
+spawnWave(wave);
+}
+}
+}
+}
+
+// 🚶 MOVEMENT
+function movePlayer(){
+
+let speed = 0.15;
+
+let forward = new THREE.Vector3();
+camera.getWorldDirection(forward);
+forward.y = 0;
+forward.normalize();
+
+let right = new THREE.Vector3();
+right.crossVectors(forward,new THREE.Vector3(0,1,0));
+
+if(keys["KeyW"]) camera.position.add(forward.clone().multiplyScalar(speed));
+if(keys["KeyS"]) camera.position.add(forward.clone().multiplyScalar(-speed));
+if(keys["KeyA"]) camera.position.add(right.clone().multiplyScalar(speed));
+if(keys["KeyD"]) camera.position.add(right.clone().multiplyScalar(-speed));
+}
+
+// 🧟 ZOMBIE AI
+function updateZombies(){
+
+zombies.forEach(z=>{
+let dir = new THREE.Vector3();
+dir.subVectors(camera.position,z.position).normalize();
+z.position.add(dir.multiplyScalar(0.02));
+
+if(z.position.distanceTo(camera.position)<1.5){
+alert("YOU DIED 🧟");
+location.reload();
+}
+});
+}
+
+// LOOP
+function animate(){
+requestAnimationFrame(animate);
+
+if(started){
+movePlayer();
+updateZombies();
+}
+
+renderer.render(scene,camera);
+
+document.getElementById("ui").innerHTML =
+`🧟 Zombies: ${zombies.length} | 🌊 Wave: ${wave}`;
+}
+
+window.addEventListener("resize",()=>{
+camera.aspect = innerWidth/innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+
+</body>
+</html>
